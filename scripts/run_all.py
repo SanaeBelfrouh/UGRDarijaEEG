@@ -619,6 +619,26 @@ def etape_reseaux(r: Runner) -> None:
           label="RÉSEAUX PROFONDS — EEGNet et ShallowConvNet", budget=False)
 
 
+def etape_revision(r: Runner) -> None:
+    """Relecture : l'articulé des quatre modèles absents, latéralisation du mu,
+    baisse du transfert sans électrodes (test apparié)."""
+    if not (r.results / "articule_reference.csv").exists():
+        r.run("02_benchmark.py",
+              "--epochs", r.archive(), "--condition", "articulated",
+              "--models", "puissance_logreg", "cov_mdm", "bankcov_tangent", "augcov_tangent",
+              "--schemes", "loso",
+              "--contrasts", "mots15",
+              "--n-components", 32, "--bank", "manuscrit",
+              "--out", r.results / "articule_reference.csv",
+              label="RELECTURE — articulé, quatre modèles du tableau de référence")
+    if not (r.results / "essais.csv").exists():
+        print("[SAUTE] relecture : essais.csv absent, lancer l'étape drapeaux")
+        return
+    r.run("21_revision_tests.py", "--epochs", r.archive(),
+          "--flags", r.results / "essais.csv", "--out", r.results,
+          label="RELECTURE — latéralisation du mu et transfert par montage", budget=False)
+
+
 def etape_tableau(r: Runner) -> None:
     """Un tableau de toutes les configurations et des chiffres du manuscrit."""
     r.run("14_master_table.py", "--results", r.results,
@@ -663,6 +683,7 @@ ETAPES = (
     ("apparies",       etape_apparies,       "quel écart est réel"),
     ("rsa",            etape_rsa,            "structure par paires"),
     ("rang",           etape_rang,           "l'effet à rang plein"),
+    ("revision",       etape_revision,       "tests demandés à la relecture"),
     ("figures",        etape_figures,        "les figures du manuscrit"),
     ("tableau",        etape_tableau,        "tableau maître et chiffres du manuscrit"),
 )
