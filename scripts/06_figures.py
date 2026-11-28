@@ -780,8 +780,12 @@ def fig_temporel(res: Path, out: Path) -> str | None:
     c = res / "decodage_temporel_clusters.csv"
     cl = pd.read_csv(c) if c.exists() else pd.DataFrame()
     conditions = [x for x in ("articulated", "imagined") if x in set(t.condition)]
+    # meme echelle sur les deux panneaux (relecture de Marc) : de 5 % a 14 % au
+    # moins, elargie si une valeur en sort
+    lo = min(0.05, float(t.equilibree.min()) - 0.002)
+    hi = max(0.14, float(t.equilibree.max()) + 0.002)
     fig, axes = plt.subplots(len(conditions), 1, figsize=(6.6, 2.5 * len(conditions)),
-                             sharex=True, squeeze=False)
+                             sharex=True, sharey=True, squeeze=False)
     styles = {False: ("o", "-", "without recentring"), True: ("s", "--", "with recentring")}
     for ax, cond in zip(axes[:, 0], conditions):
         g = t[t.condition == cond]
@@ -798,9 +802,10 @@ def fig_temporel(res: Path, out: Path) -> str | None:
                     ax.axvspan(r.debut_s, r.fin_s, color=couleur, alpha=0.12 if not rec else 0.07, lw=0)
         ax.axvline(0.0, color="black", lw=0.8)
         ax.set_ylabel("balanced accuracy")
-        # pourcentages entiers sur les deux panneaux (et non 14.0 % en haut, 8.00 % en bas)
+        # pourcentages entiers, memes graduations sur les deux panneaux
         from matplotlib.ticker import MultipleLocator, PercentFormatter
-        ax.yaxis.set_major_locator(MultipleLocator(0.02 if cond == "articulated" else 0.01))
+        ax.set_ylim(lo, hi)
+        ax.yaxis.set_major_locator(MultipleLocator(0.01))
         ax.yaxis.set_major_formatter(PercentFormatter(xmax=1, decimals=0))
         ax.annotate(cond, (0.01, 0.97), xycoords="axes fraction", va="top", fontsize=9)
     axes[-1, 0].set_xlabel("window centre (s), relative to the go signal")
