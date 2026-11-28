@@ -1,32 +1,35 @@
 #!/usr/bin/env python3
-"""Etape 20 : le jeu de donnees publie, XDF anonymises et copie BIDS.
+"""Etape 20 : le jeu de donnees publie, XDF et copie BIDS.
 
     python scripts/20_release.py --input <dossier des .xdf> --out <dossier de publication>
 
 Ce que fait le script, session par session :
 
-1. **XDF anonymise.** Le fichier est recopie octet par octet ; seules les valeurs
-   des echantillons du flux audio sont remplacees, par la meme voix decalee de
-   ``--semitones`` demi-tons (librosa, McFee et al. 2015). En-tetes, horodatages,
-   decalages d'horloge, EEG et marqueurs restent identiques au bit pres, et le
-   fichier garde exactement la meme taille. Le code de l'article lit donc les XDF
-   publies comme les originaux.
+1. **XDF publie.** Par defaut (``--semitones 0``), le fichier est recopie tel
+   qu'il a ete enregistre, voix originale comprise : la participante, premiere
+   auteure, a consenti a la publication de sa voix. Avec ``--semitones`` non nul,
+   seules les valeurs des echantillons du flux audio sont remplacees, par la meme
+   voix decalee d'autant de demi-tons (librosa, McFee et al. 2015) ; en-tetes,
+   horodatages, decalages d'horloge, EEG et marqueurs restent alors identiques au
+   bit pres, et le fichier garde exactement la meme taille. Dans les deux cas, le
+   code de l'article lit les XDF publies comme les originaux.
 2. **Copie BIDS** (MNE-BIDS) : l'EEG brut a sa frequence d'origine (1000 ou 500
    Hz), sans filtrage, ni reechantillonnage, ni changement de reference, au format
    BrainVision en float32 ; les marqueurs dans ``events.tsv``, chacun sur
    l'echantillon que le pipeline utilise (le premier dont l'horodatage LSL suit
    celui du marqueur, apres synchronisation des horloges, comme ``load_session``) ;
-   l'audio anonymise en WAV a cote, avec son decalage par rapport au premier
-   echantillon EEG. Les XDF anonymises sont places dans ``sourcedata/``.
+   l'audio en WAV a cote, avec son decalage par rapport au premier echantillon
+   EEG. Les XDF publies sont places dans ``sourcedata/``.
 3. **Verification**, sans laquelle rien n'est declare publiable :
    - XDF : meme taille, et tous les octets identiques a l'original hors des valeurs
      des echantillons audio (EEG, marqueurs, horodatages, decalages d'horloge et
-     en-tetes compris) ; voix effectivement modifiee ;
+     en-tetes compris) ; audio identique a l'original par defaut, effectivement
+     modifie avec ``--semitones`` non nul ;
    - BIDS : EEG relu egal a l'XDF a la precision du float32 ; meme nombre
      d'evenements, chacun sur le meme echantillon ;
    - un rapport ``verification.csv`` par session.
 
-Pour tenir en memoire sur 45 min d'audio a 48 kHz, le decalage est applique par
+Pour tenir en memoire sur 45 min d'audio a 48 kHz, un decalage est applique par
 blocs d'environ 60 s, coupes dans un silence et raccordes par un fondu de 10 ms
 (voir ``pitch_shift``).
 
@@ -306,7 +309,7 @@ def stream_times(buf: np.ndarray, sid: int, n_ch: int, itemsize: int, srate: flo
 
 
 # --------------------------------------------------------------------------
-# anonymisation de la voix
+# voix : originale, ou decalee avec --semitones
 # --------------------------------------------------------------------------
 
 def quiet_boundaries(x: np.ndarray, sr: float, block_s: float, search_s: float) -> list[int]:
@@ -364,8 +367,11 @@ def pitch_shift(x: np.ndarray, sr: float, semitones: float, block_s: float = 60.
     return out.astype(dtype)
 
 
-def anonymise_xdf(src: Path, dst: Path, semitones: float) -> dict:
-    """Recopie ``src`` dans ``dst`` en remplacant la voix. Renvoie un resume."""
+def release_xdf(src: Path, dst: Path, semitones: float = 0.0) -> dict:
+    """Recopie ``src`` dans ``dst`` ; voix decalee si ``semitones`` est non nul.
+
+    Renvoie un resume. Avec ``semitones = 0``, le fichier est copie tel quel.
+    """
     buf = np.frombuffer(bytearray(src.read_bytes()), dtype=np.uint8)
     headers = stream_headers(memoryview(buf))
     audio = [(sid, h) for sid, h in headers.items()
@@ -378,6 +384,13 @@ def anonymise_xdf(src: Path, dst: Path, semitones: float) -> dict:
     dtype = np.dtype(NUMERIC[h["channel_format"]])
     original = read_values(buf, sid, h["channel_count"], dtype)
     sr = h["nominal_srate"]
+    info = dict(audio_stream=h["name"], audio_format=h["channel_format"],
+                audio_channels=h["channel_count"], audio_sfreq=sr,
+                audio_samples=len(original))
+    if semitones == 0:
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, dst)
+        return dict(info, audio_values_changed=0.0)
     astamps = stream_times(buf, sid, h["channel_count"], dtype.itemsize, sr)
 
     import pyxdf
@@ -404,10 +417,7 @@ def anonymise_xdf(src: Path, dst: Path, semitones: float) -> dict:
             change.append(20 * np.log10(a1.std() / a0.std()))
     change = np.asarray(change)
     q = np.percentile(change, [10, 50, 90]) if len(change) else [np.nan] * 3
-    return dict(audio_stream=h["name"], audio_format=h["channel_format"],
-                audio_channels=h["channel_count"], audio_sfreq=sr,
-                audio_samples=len(original),
-                audio_values_changed=float(np.mean(shifted != original)),
+    return dict(info, audio_values_changed=float(np.mean(shifted != original)),
                 voice_level_change_db_p10=float(q[0]), voice_level_change_db_median=float(q[1]),
                 voice_level_change_db_p90=float(q[2]), voice_windows=int(len(change)))
 
@@ -471,8 +481,8 @@ def eeg_sidecar(ses_label: str, sfreq: float) -> dict:
     }
 
 
-def write_bids_session(xdf_path: Path, root: Path, ses_label: str) -> dict:
-    """Ecrit une session en BIDS depuis l'XDF anonymise ; renvoie les controles."""
+def write_bids_session(xdf_path: Path, root: Path, ses_label: str, semitones: float = 0.0) -> dict:
+    """Ecrit une session en BIDS depuis l'XDF publie ; renvoie les controles."""
     import mne
     from mne_bids import BIDSPath, write_raw_bids, read_raw_bids
     from mne_bids.sidecar_updates import update_sidecar_json
@@ -504,7 +514,7 @@ def write_bids_session(xdf_path: Path, root: Path, ses_label: str) -> dict:
     update_sidecar_json(bp.copy().update(suffix="eeg", extension=".json"),
                         eeg_sidecar(ses_label, sfreq), verbose=False)
 
-    # audio anonymise, a cote de l'EEG, avec son decalage dans le temps
+    # audio, a cote de l'EEG, avec son decalage dans le temps
     audio = [(sid, h) for sid, h in headers.items()
              if h["type"].lower() == "audio" or "audio" in h["name"].lower()]
     if audio:
@@ -518,13 +528,19 @@ def write_bids_session(xdf_path: Path, root: Path, ses_label: str) -> dict:
         beh.mkdir(parents=True, exist_ok=True)
         stem = f"sub-{SUBJECT}_ses-{ses_label}_task-{TASK}_audio"
         wavfile.write(beh / f"{stem}.wav", int(round(a_sr)), a)
-        (beh / f"{stem}.json").write_text(json.dumps({
+        meta = {
             "SamplingFrequency": a_sr,
             "StartTime": a_t0 - float(stamps[0]),
             "StartTimeDescription": "seconds from the first EEG sample (LSL clocks synchronised)",
             "Device": "Audio-Technica AT2020USB-XP, LSL AudioCapture",
-            "Anonymisation": "fixed pitch shift with librosa (McFee et al. 2015); timing kept",
-        }, indent=2))
+        }
+        if semitones:
+            meta["Anonymisation"] = (f"fixed pitch shift of {semitones:+g} semitones with librosa "
+                                     "(McFee et al. 2015); timing kept")
+        else:
+            meta["VoiceRelease"] = ("original recording, released with the participant's "
+                                    "written consent")
+        (beh / f"{stem}.json").write_text(json.dumps(meta, indent=2))
 
     # relecture et controles
     back = read_raw_bids(bp, verbose=False)
@@ -543,7 +559,7 @@ def write_bids_session(xdf_path: Path, root: Path, ses_label: str) -> dict:
 
 
 # --------------------------------------------------------------------------
-# verification de l'XDF anonymise
+# verification de l'XDF publie
 # --------------------------------------------------------------------------
 
 def compare_xdf(original: Path, released: Path) -> dict:
@@ -598,12 +614,18 @@ def dataset_files(root: Path, semitones: float, license_: str) -> None:
         "- sub-01/ses-XX/eeg: raw EEG at the recorded rate (1000 Hz; 500 Hz in ses-06 and "
         "ses-07), BrainVision float32, no filtering; events.tsv holds every protocol "
         "marker (trial_type = condition_phase[:word]).\n"
-        "- sub-01/ses-XX/beh: audio of the session, WAV, voice anonymised by a fixed pitch "
-        f"shift of {semitones:+g} semitones (librosa); StartTime in the JSON gives its "
-        "offset from the first EEG sample.\n"
-        "- sourcedata/xdf: the eight XDF files as recorded, with only the audio samples "
-        "replaced by the anonymised voice; EEG, markers, timestamps and clock offsets are "
-        "unchanged byte for byte. The analysis code reads these files directly.\n\n"
+        + (("- sub-01/ses-XX/beh: audio of the session, WAV, voice anonymised by a fixed "
+            f"pitch shift of {semitones:+g} semitones (librosa); StartTime in the JSON gives "
+            "its offset from the first EEG sample.\n"
+            "- sourcedata/xdf: the eight XDF files as recorded, with only the audio samples "
+            "replaced by the shifted voice; EEG, markers, timestamps and clock offsets are "
+            "unchanged byte for byte. The analysis code reads these files directly.\n\n")
+           if semitones else
+           ("- sub-01/ses-XX/beh: audio of the session, WAV, original voice (released with "
+            "the participant's written consent); StartTime in the JSON gives its offset "
+            "from the first EEG sample.\n"
+            "- sourcedata/xdf: the eight XDF files as recorded, unchanged. The analysis code "
+            "reads these files directly.\n\n")) +
         "Code: https://github.com/SanaeBelfrouh/UGRDarijaEEG (scripts/20_release.py "
         "produced this folder and its verification.csv).\n")
 
@@ -612,13 +634,17 @@ def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--input", required=True, help="dossier des XDF originaux")
     p.add_argument("--out", required=True, help="dossier de publication (racine BIDS)")
-    p.add_argument("--semitones", type=float, default=5.0,
-                   help="decalage de la voix en demi-tons (signe : vers l'aigu si positif)")
+    p.add_argument("--semitones", type=float, default=0.0,
+                   help="decalage de la voix en demi-tons (defaut 0 : voix originale ; "
+                        "vers l'aigu si positif)")
     p.add_argument("--license", default="CC-BY-4.0")
     p.add_argument("--sessions", nargs="*", default=None, help="S001 ... (defaut : toutes)")
     args = p.parse_args()
     missing = []
-    for module, package in (("librosa", "librosa"), ("mne_bids", "mne-bids"), ("pybv", "pybv>=0.7.3")):
+    needed = [("mne_bids", "mne-bids"), ("pybv", "pybv>=0.7.3")]
+    if args.semitones:
+        needed.append(("librosa", "librosa"))
+    for module, package in needed:
         try:
             __import__(module)
         except ImportError:
@@ -647,25 +673,27 @@ def main() -> int:
         def step(what: str) -> None:
             print(f"  {ses} [{time.time() - t0:6.0f} s] {what}", flush=True)
 
-        step("anonymisation de la voix")
-        row.update(anonymise_xdf(src, dst, args.semitones))
+        step("decalage de la voix" if args.semitones else "copie de l'XDF")
+        row.update(release_xdf(src, dst, args.semitones))
         step("comparaison octet par octet avec l'original")
         row.update(compare_xdf(src, dst))
         step("copie BIDS et relecture")
-        row.update(write_bids_session(dst, root, label))
+        row.update(write_bids_session(dst, root, label, args.semitones))
         row["seconds"] = round(time.time() - t0, 1)
         ok = (row["xdf_same_size"] and row["xdf_identical_outside_audio_values"]
-              and row["xdf_audio_changed"] and row["events_same_samples"]
+              and row["xdf_audio_changed"] == bool(args.semitones) and row["events_same_samples"]
               and row["bids_max_abs_diff_uv"] <= row["bids_float32_tolerance_uv"])
         row["verifie"] = bool(ok)
         rows.append(row)
         # rapport reecrit apres chaque session : un arret en cours de route garde
         # la trace des sessions deja verifiees
         pd.DataFrame(rows).to_csv(root / "verification.csv", index=False)
+        voice = (f"{100 * row['audio_values_changed']:.1f} % modifies, niveau de la voix "
+                 f"{row['voice_level_change_db_median']:+.1f} dB en mediane"
+                 if args.semitones else "voix originale")
         print(f"{ses} -> ses-{label} : EEG {row['eeg_channels']} canaux a {row['eeg_sfreq']:g} Hz, "
               f"{row['markers']} marqueurs, audio {row['audio_samples']} echantillons "
-              f"({100 * row['audio_values_changed']:.1f} % modifies, niveau de la voix "
-              f"{row['voice_level_change_db_median']:+.1f} dB en mediane) ; ecart BIDS max "
+              f"({voice}) ; ecart BIDS max "
               f"{row['bids_max_abs_diff_uv']:.2e} uV ; {'VERIFIE' if ok else 'ECHEC'} "
               f"({row['seconds']:.0f} s)", flush=True)
 

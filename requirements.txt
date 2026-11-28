@@ -9,5 +9,5 @@ pyxdf>=1.16
 # optionnel : publication du jeu de donnees (scripts/20_release.py)
 # mne>=1.6
 # mne-bids>=0.15
-# librosa>=0.10
+# librosa>=0.10   (seulement avec --semitones, voix decalee)
 # pybv>=0.7.3

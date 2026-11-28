@@ -1124,10 +1124,11 @@ def test_deep_networks_learn_a_planted_signal():
 
 
 def test_release_changes_only_the_voice():
-    """Etape 20 : l'XDF publie ne differe de l'original que par la voix.
+    """Etape 20 : l'XDF publie est l'original, ou n'en differe que par la voix.
 
-    EEG, marqueurs et horodatages identiques au bit pres, meme taille de fichier ;
-    voix decalee (220 Hz -> 293,7 Hz pour +5 demi-tons) ; copie BIDS egale a
+    Par defaut, XDF et WAV identiques a l'enregistrement (voix originale). Avec
+    ``--semitones`` : EEG, marqueurs et horodatages identiques au bit pres, meme
+    taille de fichier, voix decalee (220 Hz -> 293,7 Hz pour +5 demi-tons) ; copie BIDS egale a
     l'EEG a la precision du float32, chaque evenement sur l'echantillon que le
     pipeline utilise. Saute si mne-bids ou librosa manquent (dependances de
     publication, pas d'analyse).
@@ -1169,7 +1170,23 @@ def test_release_changes_only_the_voice():
                  srate=asr, data=voice, stamps=t0 + 0.01 + ta),
         ], chunk_size=777)
         dst = tmp / "out" / "s.xdf"
-        summary = m.anonymise_xdf(src, dst, 5.0)
+        # par defaut : voix originale, fichier copie tel quel
+        kept = tmp / "out" / "kept.xdf"
+        assert m.release_xdf(src, kept)["audio_values_changed"] == 0.0
+        assert kept.read_bytes() == src.read_bytes(), "XDF publie par defaut different de l'original"
+        assert m.compare_xdf(src, kept) == dict(xdf_same_size=True,
+                                                xdf_identical_outside_audio_values=True,
+                                                xdf_audio_changed=False)
+        res0 = m.write_bids_session(kept, tmp / "bids0", "01")
+        assert res0["events_same_samples"] and res0["bids_max_abs_diff_uv"] <= res0["bids_float32_tolerance_uv"]
+        meta0 = json.loads(next((tmp / "bids0").rglob("*_audio.json")).read_text())
+        assert "Anonymisation" not in meta0 and "VoiceRelease" in meta0
+        from scipy.io import wavfile
+        _, wav0 = wavfile.read(next((tmp / "bids0").rglob("*_audio.wav")))
+        assert np.array_equal(wav0.reshape(voice.shape), voice), "WAV publie different de la voix originale"
+
+        # option --semitones : voix decalee, tout le reste identique
+        summary = m.release_xdf(src, dst, 5.0)
         check = m.compare_xdf(src, dst)
         assert all(check.values()), f"XDF publie different de l'original hors voix : {check}"
         assert summary["audio_samples"] == na
@@ -1202,7 +1219,7 @@ def test_release_changes_only_the_voice():
         corrupt.tofile(bad)
         assert not m.compare_xdf(src, bad)["xdf_identical_outside_audio_values"]
 
-        res = m.write_bids_session(dst, tmp / "bids", "01")
+        res = m.write_bids_session(dst, tmp / "bids", "01", 5.0)
         assert res["events_same_samples"], "evenements BIDS sur d'autres echantillons"
         assert res["bids_max_abs_diff_uv"] <= res["bids_float32_tolerance_uv"], res
 
