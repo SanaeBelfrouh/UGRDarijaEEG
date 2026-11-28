@@ -370,7 +370,7 @@ answers, what is missing, and the exact `--only` command to recompute it.
 | 21 | `rsa` | `rsa_imagined.csv`, `rsa_articulated.csv`, `rsa_*_moyenne.csv` | Is there representational structure across word pairs, and is the mean crossnobis dissimilarity above its permutation null? |
 | 22 | `rang` | `rank_sweep.csv` | How does accuracy depend on the retained rank? |
 | 23 | `figures` | `figures/*.pdf` | The manuscript figures |
-| 24 | `tableau` | `tableau_configurations.csv`, `chiffres_manuscrit.csv` | Every configuration evaluated, and every number of the manuscript with its source |
+| 24 | `tableau` | `configurations_table.csv`, `manuscript_numbers.csv` | Every configuration evaluated, and every number of the manuscript with its source |
 
 **One archive, one execution.** Every decoding step uses the same epoch archive,
 chosen with `--archive` (default `brut`, without ocular ICA); the other archive

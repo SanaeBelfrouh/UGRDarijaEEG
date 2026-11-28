@@ -741,8 +741,8 @@ ATTENDUS = (
     ("erders_clusters.csv", "erders", "clusters spatiaux d'ERD/ERS"),
     ("reseaux.csv", "reseaux", "EEGNet et ShallowConvNet sur les 15 mots"),
     ("reseaux_apparie.csv", "reseaux", "réseaux contre la configuration fixe"),
-    ("tableau_configurations.csv", "tableau", "chaque configuration évaluée"),
-    ("chiffres_manuscrit.csv", "tableau", "chaque nombre du manuscrit et sa source"),
+    ("configurations_table.csv", "tableau", "chaque configuration évaluée"),
+    ("manuscript_numbers.csv", "tableau", "chaque nombre du manuscrit et sa source"),
 )
 
 #: les noms de sortie reconnus, pour ne récupérer que les nôtres. Inclut les
@@ -802,7 +802,7 @@ def resume_table(name: str, table, question: str) -> None:
         if "cond" in table.columns:
             print("  " + ", ".join(f"{c} : {n}" for c, n in table.cond.value_counts().items()))
         return
-    if name == "chiffres_manuscrit.csv":
+    if name == "manuscript_numbers.csv":
         print("nombres par section (le détail est dans le fichier) :")
         for section, n in table.section.value_counts(sort=False).items():
             print(f"  {section:40s} {n:4d}")

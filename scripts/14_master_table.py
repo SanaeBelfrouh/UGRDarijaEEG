@@ -5,11 +5,11 @@
 
 Deux sorties, toutes deux recalculees depuis les CSV de cette execution :
 
-- ``tableau_configurations.csv`` : chaque configuration evaluee par le pipeline
+- ``configurations_table.csv`` : chaque configuration evaluee par le pipeline
   (fichier source, modele, schema, contraste, recentrage, montage, fenetre,
   exactitude equilibree, seuil de detectabilite, p), pour le materiel
   supplementaire ;
-- ``chiffres_manuscrit.csv`` : les nombres cites dans le manuscrit, chacun avec
+- ``manuscript_numbers.csv`` : les nombres cites dans le manuscrit, chacun avec
   sa definition et le fichier dont il vient. Un nombre du texte qui n'est pas
   dans ce fichier n'a pas de source dans cette execution.
 
@@ -340,12 +340,12 @@ def main() -> int:
     print(f"archive de reference : {manifest.get('archive', 'inconnue (pas de manifeste)')}")
 
     conf = configurations(res)
-    conf.to_csv(res / "tableau_configurations.csv", index=False)
-    print(f"tableau_configurations.csv : {len(conf)} configurations, "
+    conf.to_csv(res / "configurations_table.csv", index=False)
+    print(f"configurations_table.csv : {len(conf)} configurations, "
           f"{conf.source.nunique() if len(conf) else 0} fichiers")
     ch = chiffres(res)
-    ch.to_csv(res / "chiffres_manuscrit.csv", index=False)
-    print(f"chiffres_manuscrit.csv : {len(ch)} nombres\n")
+    ch.to_csv(res / "manuscript_numbers.csv", index=False)
+    print(f"manuscript_numbers.csv : {len(ch)} nombres\n")
     if len(ch):
         # les 600 et quelques nombres sont dans le fichier ; le journal ne montre
         # que les exactitudes et les p qui portent les conclusions
