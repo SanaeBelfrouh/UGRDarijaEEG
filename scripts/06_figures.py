@@ -717,7 +717,7 @@ PROCEDURES = {
     "configuration du manuscrit": "fixed configuration (FB-TS + sLDA)",
     "selection imbriquee": "nested selection",
     "selection imbriquee, ensemble des 3 meilleures": "nested, mean of the 3 best",
-    "selection imbriquee, grille stricte": "nested, no test-session statistic",
+    "selection imbriquee, grille stricte": "nested, no recentring",
     "selection imbriquee, sous 30 Hz": "nested, below 30 Hz",
 }
 
